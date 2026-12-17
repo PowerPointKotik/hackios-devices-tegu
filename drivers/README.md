@@ -1,9 +1,10 @@
 # The zuma drivers, carried to the Pixel 9a
 
-Every file here is the Pixel 8 port's (3kierz/hackios-devices-shiba, 2026-11-23), unchanged: the zuma family's drivers
-(`hakios.akita_*`, the name the base kernel knows them by). Their comments record where their numbers came from on the
-Pixel 8 and 8a, and say so; they have not been rewritten for the Pixel 9a, so that each change for it is a change of
-its own, made when that part is tried on the phone.
+Every file here is the Pixel 8 port's (3kierz/hackios-devices-shiba, 2026-11-23), unchanged except the touch driver:
+`hakios.akita_touch.c` also carries the Pixel 9a's Synaptics TCM (boot-arg `touchscreen=2`, 2026-12-16). These are the
+zuma family's drivers (`hakios.akita_*`, the name the base kernel knows them by). Their comments record where their
+numbers came from on the Pixel 8 and 8a, and say so; the rest have not been rewritten for the Pixel 9a, so that each
+change for it is a change of its own, made when that part is tried on the phone.
 
 What the Pixel 9a (Tensor G4, zumapro) shares with them, from its own device tree (2026-12-15):
 
@@ -17,7 +18,7 @@ What the Pixel 9a (Tensor G4, zumapro) shares with them, from its own device tre
 | wifi, bluetooth | Broadcom **BCM4383** a3 (the 8a's chip) on pcie@13120000, BT on serial@155D0000 | built (`pcie=5`, `wifi=N`, `bt=N`) |
 | aoc, trusty | the same GSA and AoC blocks; board id 0x60b02 (the driver has the Pixel 8's 0x40302) | built, off |
 | modem | Exynos 5300 on PCIe 0 | built, off |
-| touch | **Synaptics TCM** (`synaptics,tcm-spi`), not Goodix | left out: a driver to write |
+| touch | **Synaptics TCM** (`synaptics,tcm-spi`), not Goodix | built (`touchscreen=2`): the Pixel 9a's S3908, TouchComm v1; taps and swipes read (2026-12-16) |
 | battery | **MAX77779** on hsi2c6 0x108d0000, not MAX77759 | left out |
 | amp | **TI TAS2572** x2 on hsi2c19 0x111f0000, not CS35L41 on SPI | left out |
 | haptic | the same CS40L26A, on hsi2c9 0x10c90000 (driver: 0x10c80000) | left out until moved |

@@ -7,8 +7,9 @@ them and give them this phone's facts instead, so that every check and refusal t
 The facts below were read from a Pixel 9a in Android (sysfs, as root, 2026-12-15; bootloader tegu-17.0-16433847): the
 storage is a Samsung KLUDG4UHGC-B0E1 (the same part as the Pixel 8 this port started from), LUN 0 (sda) 249,176,064
 sectors of 512 = 31,147,008 blocks of 4096; 34 partitions, userdata sda34 the last, from sector 19,599,152 (LBA 2449894,
-the Pixel 8's too) for 229,576,872 sectors, to LBA 31147002, the last usable one. Not yet read by HakiOS's own U-Boot
-(its UFS bring-up is zuma's, unrun on zumapro): carve.py checks the real table against these before it does anything.
+the Pixel 8's too) for 229,576,872 sectors, to LBA 31147002, the last usable one. HakiOS's own U-Boot reads LUN 0 and
+its GPT on the Pixel 9a (2026-12-15) and writes only inside darwin's data part: carve.py checks the real table against
+these before it does anything.
 """
 import importlib.util
 import os

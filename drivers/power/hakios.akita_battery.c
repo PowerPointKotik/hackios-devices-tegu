@@ -53,6 +53,7 @@ extern vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
 /* the HSI2C's registers (U-Boot's struct exynos5_hsi2c) */
 #define CTL                     0x00
 #define FIFO_CTL                0x04
+#define INT_EN                  0x20
 #define INT_STAT                0x24
 #define FIFO_STAT               0x30
 #define TX_DATA                 0x34
@@ -97,13 +98,8 @@ extern vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
 #define CHG_CNFG_02             0xbe
 #define CHG_CNFG_09             0xc5
 
-#if defined(HAKIOS_AKITA_USB)
 extern bool akita_usb_host_configured(void);    /* drivers/usb/hakios.akita_usb.c */
 extern void akita_usb_reconnect(void);          /* drivers/usb/hakios.akita_usb.c */
-#else
-static bool akita_usb_host_configured(void) { return false; }
-static void akita_usb_reconnect(void) { }
-#endif
 
 static vm_offset_t i2c;
 static uint32_t saved_conf, saved_timing[7], saved_trailing;
@@ -154,6 +150,7 @@ bus_reset(void)
 		wr(TIMING_HS1 + 4 * i, saved_timing[i]);
 	}
 	wr(USI_OPTION, saved_trailing);
+	wr(INT_EN, 0);
 	wr(INT_STAT, INT_ERRORS | INT_TRANS_DONE);
 	wr(CTL, CTL_MASTER | CTL_FUNC_I2C);
 }
@@ -242,91 +239,50 @@ write_reg(uint8_t slave, uint8_t reg, uint8_t value)
 	return transfer_done(false, 0);
 }
 
+/* a chip's registers, retried once after a bus reset; the lock keeps the boot thread and sysctls apart */
 static int
-gauge_get(uint8_t reg, uint16_t *out)
+bus_read(uint8_t slave, uint8_t reg, uint8_t *b, unsigned n)
 {
-	uint8_t b[2];
 	int e;
 
 	lck_mtx_lock(&batt_lock);
-	e = read_regs(GAUGE, reg, b, 2);
+	e = read_regs(slave, reg, b, n);
 	if (e != 0) {
 		failures++;
 		bus_reset();
-		e = read_regs(GAUGE, reg, b, 2);
+		e = read_regs(slave, reg, b, n);
 		if (e != 0) {
 			failures++;
 			bus_reset();
 		}
 	}
 	lck_mtx_unlock(&batt_lock);
+	return e;
+}
+
+static int
+bus_write(uint8_t slave, uint8_t reg, uint8_t v)
+{
+	int e;
+
+	lck_mtx_lock(&batt_lock);
+	e = write_reg(slave, reg, v);
+	if (e != 0) {
+		bus_reset();
+	}
+	lck_mtx_unlock(&batt_lock);
+	return e;
+}
+
+static int
+gauge_get(uint8_t reg, uint16_t *out)
+{
+	uint8_t b[2];
+	int e = bus_read(GAUGE, reg, b, 2);
+
 	if (e == 0) {
 		*out = (uint16_t)(b[0] | (b[1] << 8));
 	}
-	return e;
-}
-
-static int
-charger_read(uint8_t reg, uint8_t *v)
-{
-	int e;
-
-	lck_mtx_lock(&batt_lock);
-	e = read_regs(CHARGER, reg, v, 1);
-	if (e != 0) {
-		bus_reset();
-		e = read_regs(CHARGER, reg, v, 1);
-		if (e != 0) {
-			bus_reset();
-		}
-	}
-	lck_mtx_unlock(&batt_lock);
-	return e;
-}
-
-static int
-charger_write(uint8_t reg, uint8_t v)
-{
-	int e;
-
-	lck_mtx_lock(&batt_lock);
-	e = write_reg(CHARGER, reg, v);
-	if (e != 0) {
-		bus_reset();
-	}
-	lck_mtx_unlock(&batt_lock);
-	return e;
-}
-
-static int
-tcpc_read(uint8_t reg, uint8_t *b, unsigned n)
-{
-	int e;
-
-	lck_mtx_lock(&batt_lock);
-	e = read_regs(TCPC, reg, b, n);
-	if (e != 0) {
-		bus_reset();
-		e = read_regs(TCPC, reg, b, n);
-		if (e != 0) {
-			bus_reset();
-		}
-	}
-	lck_mtx_unlock(&batt_lock);
-	return e;
-}
-
-static int
-tcpc_write(uint8_t reg, uint8_t v)
-{
-	int e;
-
-	lck_mtx_lock(&batt_lock);
-	e = write_reg(TCPC, reg, v);
-	if (e != 0) {
-		bus_reset();
-	}
-	lck_mtx_unlock(&batt_lock);
 	return e;
 }
 
@@ -336,7 +292,6 @@ tcpc_write(uint8_t reg, uint8_t v)
  * value again. kern.hakios.charge_limit_ma (0: none).
  */
 static volatile int32_t cc_wanted_ua;           /* 0 none */
-static int32_t cc_applied_ua;                   /* what is in the charger (0: its own) */
 static int charge_limit_ma;
 
 SYSCTL_DECL(_kern_hakios);
@@ -373,7 +328,6 @@ chgcc_code(int32_t ua)
  * 100 mA + 50 mA a step from 2) goes to 2 A only between 10 and 40 C, else back to the bootloader's 0x1d (1.45 A).
  * No USB PD: 5 V only. Boot-arg zcharge=0: left alone.
  */
-static uint8_t zc_ilim_set, zc_cc_set;
 static int32_t zc_vbus_last = -1;               /* 1 on, 0 off, -1 unknown */
 
 static int
@@ -389,7 +343,8 @@ charge_policy(int32_t temp_hundredths)
 		PE_parse_boot_argn("zcharge", &on, sizeof(on));
 		enabled = on != 0;
 	}
-	e = tcpc_read(TCPC_CC_STATUS, st, 2);
+	charge_limit_ma = cc_wanted_ua / 1000;
+	e = bus_read(TCPC, TCPC_CC_STATUS, st, 2);
 	if (e != 0) {
 		snprintf(charge_state, sizeof(charge_state), "port controller did not answer (%d)", e);
 		return -1;
@@ -415,23 +370,21 @@ charge_policy(int32_t temp_hundredths)
 			cc = lim;
 		}
 	}
-	(void)charger_read(CHG_CNFG_09, &now_ilim);
-	(void)charger_read(CHG_CNFG_02, &now_cc);
+	(void)bus_read(CHARGER, CHG_CNFG_09, &now_ilim, 1);
+	(void)bus_read(CHARGER, CHG_CNFG_02, &now_cc, 1);
 	if (enabled && adv != 0) {
 		if ((now_ilim & 0x7f) != ilim) {
-			(void)charger_write(CHG_CNFG_09, (uint8_t)((now_ilim & 0x80) | ilim));
+			(void)bus_write(CHARGER, CHG_CNFG_09, (uint8_t)((now_ilim & 0x80) | ilim));
 			printf("akita battery: source advertises %s: input limit %#x -> %#x\n",
 			    adv == 3 ? "3.0 A" : adv == 2 ? "1.5 A" : "default USB", now_ilim & 0x7f, ilim);
 		}
 		if (now_cc != cc) {
-			(void)charger_write(CHG_CNFG_02, cc);
-			printf("akita battery: battery %d.%02d C: charge current %#x -> %#x\n", temp_hundredths / 100,
-			    (temp_hundredths % 100 < 0 ? -temp_hundredths : temp_hundredths) % 100, now_cc, cc);
+			int32_t t = temp_hundredths, a = t < 0 ? -t : t;
+
+			(void)bus_write(CHARGER, CHG_CNFG_02, cc);
+			printf("akita battery: battery %s%d.%02d C: charge current %#x -> %#x\n", t < 0 ? "-" : "", a / 100,
+			    a % 100, now_cc, cc);
 		}
-		zc_ilim_set = ilim;
-		zc_cc_set = cc;
-		cc_applied_ua = cc_wanted_ua;
-		charge_limit_ma = cc_wanted_ua / 1000;
 	}
 	snprintf(charge_state, sizeof(charge_state), "CC_STATUS %#x POWER_STATUS %#x: %s, VBUS %s; input limit %#x, "
 	    "charge current %#x%s", st[0], st[1], adv == 3 ? "3.0 A source" : adv == 2 ? "1.5 A source" :
@@ -446,9 +399,9 @@ charge_policy(int32_t temp_hundredths)
 		uint8_t alert[2] = {};
 		bool changed = false;
 
-		if (tcpc_read(TCPC_ALERT, alert, 2) == 0 && (alert[0] & 0x02)) {
+		if (bus_read(TCPC, TCPC_ALERT, alert, 2) == 0 && (alert[0] & 0x02)) {
 			changed = true;
-			(void)tcpc_write(TCPC_ALERT, 0x02);
+			(void)bus_write(TCPC, TCPC_ALERT, 0x02);
 		}
 		if (changed && zc_vbus_last == 1 && (st[1] & 4)) {
 			printf("akita battery: the cable was out and back between two looks: USB started again\n");
@@ -473,12 +426,12 @@ charge_off_for_tests(void)
 	if (!PE_parse_boot_argn("charge", &charge, sizeof(charge)) || charge != 0) {
 		return;
 	}
-	if (charger_read(CHG_CNFG_00, &mode) != 0) {
+	if (bus_read(CHARGER, CHG_CNFG_00, &mode, 1) != 0) {
 		printf("akita battery: charge=0: CHG_CNFG_00 not read\n");
 		return;
 	}
-	bool ok = charger_write(CHG_CNFG_00, (uint8_t)(mode & 0xf0)) == 0;
-	(void)charger_read(CHG_CNFG_00, &now);
+	bool ok = bus_write(CHARGER, CHG_CNFG_00, (uint8_t)(mode & 0xf0)) == 0;
+	(void)bus_read(CHARGER, CHG_CNFG_00, &now, 1);
 	printf("akita battery: charge=0: the charger and its buck off for this boot (CHG_CNFG_00 %#x -> %#x, %s): the phone "
 	    "runs from the battery with the cable in\n", mode, now, ok ? "written" : "NOT written");
 }
@@ -487,7 +440,7 @@ static bool
 battery_read(struct hakios_battery_state *s)
 {
 	uint16_t soc = 0, temp = 0, vcell = 0, cur = 0, avg = 0, full = 0, design = 0, mix = 0, av = 0;
-	uint8_t int_ok = 0, details = 0, cc = 0, power = 0;
+	uint8_t int_ok = 0, details = 0, cc = 0;
 	int e;
 
 	if ((e = gauge_get(0x06, &soc)) != 0 || (e = gauge_get(0x1a, &vcell)) != 0 ||
@@ -499,10 +452,9 @@ battery_read(struct hakios_battery_state *s)
 		    "FIFO %#x; %llu reads %llu failures", e, rd(INT_STAT), rd(TRANS_STATUS), rd(FIFO_STAT), reads, failures);
 		return false;
 	}
-	(void)charger_read(CHG_INT_OK, &int_ok);
-	(void)charger_read(CHG_DETAILS_01, &details);
-	(void)tcpc_read(TCPC_CC_STATUS, &cc, 1);
-	(void)tcpc_read(TCPC_POWER_STATUS, &power, 1);
+	(void)bus_read(CHARGER, CHG_INT_OK, &int_ok, 1);
+	(void)bus_read(CHARGER, CHG_DETAILS_01, &details, 1);
+	(void)bus_read(TCPC, TCPC_CC_STATUS, &cc, 1);
 
 	bzero(s, sizeof(*s));
 	s->size = sizeof(*s);
@@ -567,8 +519,6 @@ battery_read(struct hakios_battery_state *s)
 		s->design_uah = (int32_t)design * 5000 / RSENSE_MOHM;
 		s->charge_uah = (int32_t)((int64_t)s->full_uah * av / 25600);
 		s->minutes_to_empty = s->minutes_to_full = -1;
-		(void)avg;
-		(void)mix;
 		/*
 		 * What is on the cable (the TCPC, TCPCI's standard registers): CC_STATUS says, when the phone is the sink
 		 * (bit 4), what the other end advertises on the CC line that is connected -- 1 USB's default current, 2
@@ -589,12 +539,15 @@ battery_read(struct hakios_battery_state *s)
 			}
 		}
 	}
-	snprintf(last, sizeof(last), "%d.%02d%% %d mV %d mA %d.%02d C charge %d/%d mAh design %d mAh (raw rep %#x mix %#x "
-	    "av %#x v %#x i %#x avg %#x t %#x) %llu reads %llu failures %llu resets",
-	    s->percent_hundredths / 100, s->percent_hundredths % 100, s->voltage_uv / 1000, s->current_ua / 1000,
-	    s->temperature_hundredths / 100, (s->temperature_hundredths < 0 ? -s->temperature_hundredths :
-	    s->temperature_hundredths) % 100, s->charge_uah / 1000, s->full_uah / 1000, s->design_uah / 1000,
-	    soc, mix, av, vcell, cur, avg, temp, reads, failures, resets);
+	{
+		int32_t t = s->temperature_hundredths, a = t < 0 ? -t : t;
+
+		snprintf(last, sizeof(last), "%d.%02d%% %d mV %d mA %s%d.%02d C charge %d/%d mAh design %d mAh (raw rep %#x "
+		    "mix %#x av %#x v %#x i %#x avg %#x t %#x) %llu reads %llu failures %llu resets",
+		    s->percent_hundredths / 100, s->percent_hundredths % 100, s->voltage_uv / 1000, s->current_ua / 1000,
+		    t < 0 ? "-" : "", a / 100, a % 100, s->charge_uah / 1000, s->full_uah / 1000, s->design_uah / 1000,
+		    soc, mix, av, vcell, cur, avg, temp, reads, failures, resets);
+	}
 	return true;
 }
 
@@ -638,20 +591,20 @@ battery_thread(__unused void *parameter, __unused wait_result_t result)
 			}
 		}
 	}
+	charge_off_for_tests();
 
 	for (unsigned tick = 0;; tick++) {
 		struct hakios_battery_state s;
 		int vbus;
 
 		if (battery_read(&s)) {
-			if (reads == 1) {
-				charge_off_for_tests();
-			}
 			vbus = charge_policy(s.temperature_hundredths);
 			if (vbus >= 0) {
 				s.external = vbus;
 				if (!vbus) {
 					s.status = 2;
+				} else if (s.status == 2) {
+					s.status = 3;           /* on a charger, not charging */
 				}
 			}
 			hakios_battery_report(&s);
@@ -661,10 +614,8 @@ battery_thread(__unused void *parameter, __unused wait_result_t result)
 				printf("akita battery: the cable went\n");
 			}
 			was_external = s.external;
-			if (tick % 6 == 0) {
-				printf("akita battery: %s\n", last);
-			}
-		} else if (tick % 6 == 0) {
+		}
+		if (tick % 6 == 0) {
 			printf("akita battery: %s\n", last);
 		}
 		delay_for_interval(10000, NSEC_PER_MSEC);
@@ -727,7 +678,7 @@ zchg_sysctl SYSCTL_HANDLER_ARGS
 
 	for (unsigned r = 0xb0; r <= 0xcd; r++) {
 		uint8_t v = 0;
-		int e = charger_read((uint8_t)r, &v);
+		int e = bus_read(CHARGER, (uint8_t)r, &v, 1);
 
 		if (e != 0) {
 			n += snprintf(out + n, sizeof(out) - (size_t)n, "%02x:E%d ", r, e);
@@ -811,8 +762,8 @@ zc_write_sysctl SYSCTL_HANDLER_ARGS
 	if (reg < 0xb0 || reg > 0xcd) {
 		return EINVAL;
 	}
-	e = charger_write(reg, v);
-	(void)charger_read(reg, &back);
+	e = bus_write(CHARGER, reg, v);
+	(void)bus_read(CHARGER, reg, &back, 1);
 	printf("akita battery: charger 0x%02x <- 0x%02x: %d, reads 0x%02x\n", reg, v, e, back);
 	return e == 0 ? 0 : EIO;
 }

@@ -1,7 +1,7 @@
 # Pixel 9a (tegu): status
 
 HakiOS (the iOS 27.2 user space of the iPhone 11, 24B119, n104ap, arm64e, on XNU) on the Google Pixel 9a (Tensor G4
-"zumapro", Mali-G715). Last update: 2026-12-16.
+"zumapro", Mali-G715). Last update: 2026-12-18.
 
 **iOS 27.2 runs on the Pixel 9a from its own flash** (2026-12-15/16: xnu-12377, launchd, SpringBoard, USB through
 usbmux; the entries below). The first boot was XNU on one core from RAM, running `hello` as process 1 (2026-12-15:
@@ -53,10 +53,21 @@ USB (`usbmux=1`), the Mali (`mali=N`), the display pipeline read (`display_probe
 BCM4383, the chip the Pixel 8a's driver steps were written for), Bluetooth (`bt=1`), thermal (`thermal=1`), the AoC
 (`aoc=1`, with the Pixel 8's board id). 
 
+## 2026-12-18: the Pixel 9 Pro (caiman) port's battery and touch power
+
+- **Battery**: `hakios.akita_battery.c` is now the Pixel 9 Pro's (caiman) MAX77779 driver, ported from
+  [appmeloncreator/iTensor](https://github.com/appmeloncreator/iTensor) (branch `kernel`, `drivers/board/zuma_usb_net.c`):
+  the fuel gauge, charger and USB-C port controller on hsi2c6 (0x108d0000), the cable's input limit and the charge
+  current by temperature, and the thermal limit from `hakios.akita_dvfs.c`. `fuelgauge=1` to try; not yet run on a
+  Pixel 9a.
+- **Touch**: already built (`touchscreen=2`, 2026-12-16: taps and swipes read). The Synaptics path now also reads
+  LDO4M and LDO25M through ACPM and turns either on if it is off, as caiman's `zuma_touch.c` does (the same
+  `hakios.akita_acpm.c` client). U-Boot's zuma touch already powers them, so this is a fallback.
+- **Reference**: [plusminusios/hakios-komodo](https://github.com/plusminusios/hakios-komodo) (Pixel 9 Pro XL) was
+  checked for the shared zumapro blocks (display, Synaptics S3908TG touch, USB, UFS).
+
 ## Not ported yet
 
-- **Touch**: a Synaptics TCM; the kernel's driver is Goodix's. U-Boot already powers the chip.
-- **Battery**: MAX77779 (the Pixel 8 has a MAX77759).
 - **Speakers**: two TI TAS2572s on I2C (the Pixel 8 has CS35L41s on SPI).
 - **Haptics and flashlight**: the same chips on other buses (hsi2c9, hsi2c4); the drivers' bus addresses and USI clock
   offsets are to be moved and checked against zumapro's.

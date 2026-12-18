@@ -3,8 +3,9 @@
 driver AKITA_BATTERY
 	file    bsd/dev/hakios.akita_battery.c
 	requires BATTERY
-	help    the Pixel 8's battery and charger state: the MAX77759's fuel gauge and charger over zuma's hsi2c@10cb0000,
-	help    polled every 5 s and given to HakiosBattery, Darwin's power source (fuelgauge=1); read only
+	help    the Pixel 9a's battery and charger state: the MAX77779's fuel gauge, charger and USB-C port controller on
+	help    hsi2c6 (0x108d0000), polled every 10 s and given to HakiosBattery, Darwin's power source (fuelgauge=1);
+	help    ported from the Pixel 9 Pro (caiman) port; the gauge is read only, the charger follows the cable and heat
 
 driver AKITA_ACPM
 	file    bsd/dev/hakios.akita_acpm.c

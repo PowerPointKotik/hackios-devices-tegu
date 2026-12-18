@@ -40,11 +40,25 @@ chip id, the always-on pins (gpa4, gpa6 at the same offsets) and the timer (24.5
 | Speaker amps | 2 x CS35L41 on SPI | **2 x TI TAS2572** on hsi2c19 (0x48, 0x49) | left out |
 | Haptics | CS40L26A, 11 V, on hsi2c@10C80000 | the same chip, **10 V, f0 162 Hz**, on **hsi2c9 (0x10c90000)** | left out until the driver's bus is moved |
 | Flashlight | LM3644 on hsi2c14 | the same chip, on **hsi2c4 (0x108b0000)**, enable gpp24-1 | left out until moved |
-| Battery | MAX77759 | **MAX77779** (fuel gauge, charger, TCPC) on hsi2c6 | left out |
+| Battery | MAX77759 | **MAX77779** (fuel gauge, charger, TCPC) on hsi2c6 | ported from the Pixel 9 Pro (caiman) port: `hakios.akita_battery.c`, `fuelgauge=1`; not yet run |
 | Wi-Fi / BT | BCM4398 | **BCM4383 a3** -- the Pixel 8a's chip, the driver's own | built; `pcie=5`, then `wifi=N` without `wifi_4398` |
 | Modem | Exynos 5300 | Exynos 5300 (g5300t) | unchanged, off |
 | GNSS | BCM4775 | Kepler inside the modem (as the 8a) | left out |
 | Storage | KLUDG4UHGC-B0E1, 31,196,160 blocks | the same part, **31,147,008** blocks; userdata sda34 from LBA 2449894 | `tools/tegu_install.py`; `tests/install-tools-test.py` passes on this phone's own GPT |
+
+### Other Tensor G4 ports used here
+
+The Pixel 9a shares the Tensor G4 (`zumapro`) with the Pixel 9, 9 Pro and 9 Pro XL, so their ports are the reference for
+the parts that differ from the Pixel 8:
+
+- **Pixel 9 Pro (`caiman`)**: [appmeloncreator/iTensor](https://github.com/appmeloncreator/iTensor), branch `kernel`
+  (iOS 27, boots from flash). Its `drivers/board/zuma_usb_net.c` carries the MAX77779 battery driver (hsi2c6
+  0x108d0000) and its `drivers/board/zuma_touch.c` powers the Synaptics touch supplies through ACPM; both are ported
+  here (2026-12-18).
+- **Pixel 9 Pro XL (`komodo`)**: [plusminusios/hakios-komodo](https://github.com/plusminusios/hakios-komodo) (iOS 16.5
+  to SpringBoard over a USB root, live display and Synaptics S3908TG touch). Its hardware map and status notes were
+  used to check the shared zumapro blocks.
+- **Pixel 9a (`tegu`)**: [LeR33/ios-tegu](https://github.com/LeR33/ios-tegu) (iOS 16 userland, earlier port).
 
 ### Why the drivers are still called `akita_*`
 

@@ -10,7 +10,9 @@
  * Who does what:
  *   U-Boot (devices/shiba/u-boot, $hakios_touch, run at every start): the chip's two supplies through Google's power
  *       firmware (S2MPG14 LDO4M, AVDD, set to 3.3 V on the Pixel 8 -- 3.0 V on the 8a; LDO25M, DVDD, 1.8 V: `acpm`), the reset pin low and then high around
- *       it (gpp21-2). It has the ACPM client; the kernel has none.
+ *       it (gpp21-2). The kernel now has an ACPM client (hakios.akita_acpm.c): on the Pixel 9a's Synaptics path
+ *       (touchscreen=2) the driver reads LDO4M and LDO25M and turns either on if it is off, as the Pixel 9 Pro's
+ *       (caiman) touch driver does (appmeloncreator/iTensor, drivers/board/zuma_touch.c).
  *   this driver: the SPI controller's clock (CMU_HSI0: USI2's mux to the 24.576 MHz crystal, divider 1, its gates held
  *       on: 6.1 MHz on the wire, the controller dividing by four), the USI block in SPI mode, the controller itself
  *       (Samsung's s3c64xx: polled, 8-bit, mode 0, chip select by hand), and the Goodix protocol: where the chip keeps its
@@ -275,6 +277,54 @@ static uint32_t
 le32(const uint8_t *p)
 {
 	return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+/*
+ * The touch chip's supplies through ACPM (the Pixel 9 Pro's touch driver, caiman): PMIC IPC channel 2, the S2MPG14
+ * (bus 0, type 1), LDO4M's control 0x2e and LDO25M's 0x43, bit 7 on. Both are read first, and only an answer that is a
+ * PMIC's (return 0) has its "on" bit set; the voltage the bootloader left is kept. If ACPM does not answer, the
+ * supplies are left as they are (U-Boot's zuma touch normally turned them on already).
+ */
+extern int akita_acpm_xfer(unsigned channel, uint32_t cmd[4]);
+#define TOUCH_PMIC_IPC          2
+#define TOUCH_PMIC_TYPE         1
+#define TOUCH_PMIC_READ         0
+#define TOUCH_PMIC_UPDATE       2
+#define TOUCH_LDO4M_CTRL        0x2e
+#define TOUCH_LDO25M_CTRL       0x43
+
+static bool
+tcm_pmic(uint8_t func, uint8_t reg, uint8_t value, uint8_t mask, uint8_t *out)
+{
+	uint32_t cmd[4] = { 0u << 12 | TOUCH_PMIC_TYPE << 8 | reg, func | (uint32_t)value << 8 | (uint32_t)mask << 16, 0, 0 };
+
+	if (akita_acpm_xfer(TOUCH_PMIC_IPC, cmd) != 0 || (cmd[1] >> 24) != 0) {
+		return false;
+	}
+	if (out) {
+		*out = (uint8_t)(cmd[1] >> 8);
+	}
+	return true;
+}
+
+static void
+tcm_power_on(void)
+{
+	uint8_t l4 = 0, l25 = 0;
+
+	if (!tcm_pmic(TOUCH_PMIC_READ, TOUCH_LDO4M_CTRL, 0, 0, &l4) ||
+	    !tcm_pmic(TOUCH_PMIC_READ, TOUCH_LDO25M_CTRL, 0, 0, &l25)) {
+		printf("akita touch: the power firmware did not answer a read of the PMIC: supplies left as they are\n");
+		return;
+	}
+	if ((l4 & 0x80) && (l25 & 0x80)) {
+		printf("akita touch: supplies on already (LDO4M %#x, LDO25M %#x)\n", l4, l25);
+		return;
+	}
+	(void)tcm_pmic(TOUCH_PMIC_UPDATE, TOUCH_LDO4M_CTRL, 0x80, 0x80, NULL);
+	(void)tcm_pmic(TOUCH_PMIC_UPDATE, TOUCH_LDO25M_CTRL, 0x80, 0x80, NULL);
+	sleep_ms(5);
+	printf("akita touch: supplies turned on (LDO4M %#x -> on, LDO25M %#x -> on)\n", l4, l25);
 }
 
 static void
@@ -818,6 +868,7 @@ tcm_probe(void)
 	};
 	uint8_t code = 0xff;
 
+	tcm_power_on();
 	touch_reset();
 	for (int tries = 0; tries < 50 && code != TCM_REPORT_IDENTIFY; tries++) {
 		code = tcm_read_message();

@@ -1,12 +1,13 @@
 # Pixel 9a (tegu): status
 
 HakiOS (the iOS 27.2 user space of the iPhone 11, 24B119, n104ap, arm64e, on XNU) on the Google Pixel 9a (Tensor G4
-"zumapro", Mali-G715). Last update: 2026-12-15.
+"zumapro", Mali-G715). Last update: 2026-12-16.
 
-**XNU boots on the Pixel 9a, one core, from RAM, and runs `hello` as process 1** (2026-12-15: `fastboot boot` of
-`mk-first-boot.sh`'s image with `cpus=1`). This repository is the Pixel 8 port (which boots iOS from its own flash, with
-display, touch, GPU, sound, Wi-Fi, Bluetooth and USB working) moved to the Pixel 9a with every board fact read from a
-Pixel 9a's own Android.
+**iOS 27.2 runs on the Pixel 9a from its own flash** (2026-12-15/16: xnu-12377, launchd, SpringBoard, USB through
+usbmux; the entries below). The first boot was XNU on one core from RAM, running `hello` as process 1 (2026-12-15:
+`fastboot boot` of `mk-first-boot.sh`'s image with `cpus=1`). This repository is the Pixel 8 port (which boots iOS from
+its own flash, with display, touch, GPU, sound, Wi-Fi, Bluetooth and USB working) moved to the Pixel 9a with every board
+fact read from a Pixel 9a's own Android.
 
 ## First boot (2026-12-15)
 

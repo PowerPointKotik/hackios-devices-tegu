@@ -5,10 +5,11 @@ A HakiOS device repository for the **Google Pixel 9a** (`tegu`, board "ZUMA PRO 
 ([3kierz/hackios-devices-shiba](https://github.com/3kierz/hackios-devices-shiba)), itself from the Pixel 8a port by
 Martin Valba ([Martinvlba/hakios-devices-akita](https://github.com/Martinvlba/hakios-devices-akita)).
 
-> **Status: not yet booted on a Pixel 9a.** Every number here was read from a Pixel 9a's own Android (device tree,
-> partitions, firmware list; 2026-12-15, bootloader `tegu-17.0-16433847`, Android 17 `CP4A.261205.008.B2`), or from
-> Google's GPL zumapro trees as the [omarchy-mobile](https://github.com/derekross/linux-omarchy-mobile) Pixel 9a port
-> carries them. See [STATUS.md](STATUS.md) and [device.conf](device.conf).
+> **Status: iOS 27.2 boots on the Pixel 9a from its own flash** (xnu-12377, launchd, SpringBoard, USB through usbmux;
+> 2026-12-16). See [STATUS.md](STATUS.md) for the running log and [device.conf](device.conf) for each part. Every
+> number here was read from a Pixel 9a's own Android (device tree, partitions, firmware list; 2026-12-15, bootloader
+> `tegu-17.0-16433847`, Android 17 `CP4A.261205.008.B2`), or from Google's GPL zumapro trees as the
+> [omarchy-mobile](https://github.com/derekross/linux-omarchy-mobile) Pixel 9a port carries them.
 
 | What | Value |
 |---|---|
@@ -34,7 +35,7 @@ chip id, the always-on pins (gpa4, gpa6 at the same offsets) and the timer (24.5
 | CPU | 9 cores (zuma) | **8 cores**, cpu@0..cpu@700 | `CONFIG_CPUS=8`; [xnuloader/zumapro.patch](xnuloader/zumapro.patch): the loader's `platform tegu`; mk-first-boot.sh caps `cpus=` at 8 |
 | Reserved memory | zuma's | pkvm_guest_firmware **0xb5000000** (0xb0000), tpu_fw **0x92e00000** (0x1200000), seclog 0x80000 | `zumapro-tegu.dts`, every fixed region checked against the phone's |
 | Panel | google-bigsurf / shoreline, 1080 x 2400 | **google-tg4a**, 1080 x 2424 | U-Boot's framebuffer 1080 x 2424 at 0xfac00000; no panel commands in the kernel for tg4a yet |
-| Touch | Goodix Berlin-D | **Synaptics TCM** on the same HSI0 USI2 SPI; reset **gpp1-1**, interrupt gpn0-0; the same LDO4M 3.3 V / LDO25M 1.8 V | U-Boot's `zuma touch` powers it with the Pixel 9a's reset pin; no kernel driver (the Goodix one is left out) |
+| Touch | Goodix Berlin-D | **Synaptics TCM** on the same HSI0 USI2 SPI; reset **gpp1-1**, interrupt gpn0-0; the same LDO4M 3.3 V / LDO25M 1.8 V | U-Boot's `zuma touch` powers it with the Pixel 9a's reset pin; `hakios.akita_touch.c` with `touchscreen=2` (TouchComm v1; taps and swipes read, 2026-12-16) |
 | Buttons | gpa4-0, gpa4-1, gpa6-2 | the same | unchanged (`buttons=1`) |
 | Speaker amps | 2 x CS35L41 on SPI | **2 x TI TAS2572** on hsi2c19 (0x48, 0x49) | left out |
 | Haptics | CS40L26A, 11 V, on hsi2c@10C80000 | the same chip, **10 V, f0 162 Hz**, on **hsi2c9 (0x10c90000)** | left out until the driver's bus is moved |
@@ -72,7 +73,7 @@ AArch64 GCC for U-Boot, theos for `make kernel`).
 
 ```sh
 git clone -b akita-port https://github.com/Martinvlba/hakios-xnu-kernel && cd hakios-xnu-kernel
-git clone https://github.com/3kierz/hackios-devices-tegu devices/tegu
+git clone https://github.com/PowerPointKotik/hackios-devices-tegu devices/tegu
 make kernel                                             # or: make DEVICE=tegu tegu_defconfig first
 FIRST_ARGS="cpus=1" devices/tegu/mk-first-boot.sh      # build/tegu/hakios-tegu.img (applies xnuloader/zumapro.patch)
 adb reboot bootloader
@@ -91,9 +92,9 @@ fastboot boot build/tegu/hakios-tegu.img                # Windows' platform-tool
 | `== XNULOADER v3 ==`, `platform tegu` (`platform akita` without the patch) | `platform qemu-virt`: U-Boot's tree did not reach the loader |
 | `jumping to ...`, the kernel's lines, `Hello from user space on Darwin!` | the log in the bootloader's buffer: `devices/tegu/pull-log.sh` in Android |
 
-Then one core at a time to eight (`cpus=8`), and the parts one at a time: `buttons=1`, `display_probe=1`, `pcie=5`
-(it should say `chip 0x4383`), `usbmux=1`, `mali=1`, `thermal=1`; and in U-Boot, `UBOOT_ENV="hakios_ufs=1"` for the
-storage (zuma's PHY calibration on zumapro: read only).
+Then the parts one at a time: `buttons=1`, `display_probe=1`, `pcie=5` (it should say `chip 0x4383`), `usbmux=1`,
+`mali=1`, `thermal=1`, `touchscreen=2`; and in U-Boot, `UBOOT_ENV="hakios_ufs=1"` for the storage (zuma's PHY
+calibration on zumapro). `cpus=4` for now: cores 4-7 (the A720s and the X4) do not come up yet (STATUS.md).
 
 ## iOS 27.2 from the iPhone 11
 

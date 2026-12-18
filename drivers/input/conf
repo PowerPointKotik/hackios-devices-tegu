@@ -6,4 +6,4 @@ driver AKITA_KEYS
 
 driver AKITA_TOUCH
 	file    bsd/dev/hakios.akita_touch.c
-	help    the Pixel 8's touch screen: a Goodix Berlin-D (goodix,brl-d; the 8a's GT9895 is the same family) on the SPI controller of zuma's HSI0 USI2, polled (touchscreen=1; U-Boot powers it)
+	help    the touch screen on the SPI controller of zuma's HSI0 USI2, polled: touchscreen=1 the Pixel 8's Goodix Berlin-D (goodix,brl-d; the 8a's GT9895 is the same family), touchscreen=2 the Pixel 9a's Synaptics TCM (TouchComm v1); U-Boot powers it

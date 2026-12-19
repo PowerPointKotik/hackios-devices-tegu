@@ -22,6 +22,35 @@ Martin Valba ([Martinvlba/hakios-devices-akita](https://github.com/Martinvlba/ha
 | iOS | 27.2 (24B119) for iPhone12,1 (n104ap, A13, arm64e): `fetch-ipsw.sh` |
 | Base kernel | [Martinvlba/hakios-xnu-kernel](https://github.com/Martinvlba/hakios-xnu-kernel), branch `akita-port` (iOS 27) |
 
+## Component status
+
+Checked on a Pixel 9a (2026-12-15/16):
+
+| Component / state | Notes |
+|---|---|
+| Boot from the phone's flash / works | xnu-12377, launchd, SpringBoard |
+| iOS 27.2 user space / works | iPhone 11 (n104ap), 24B119 |
+| Storage (UFS) / works | U-Boot reads LUN 0 and its GPT; writes only inside `darwin` |
+| USB / works | `usbmux=1`: usbmux and the console on port 1 |
+| Display / works | U-Boot draws the splash; backboardd draws 1080 x 2340 surfaces |
+| Touch / works | `touchscreen=2`: taps and swipes read |
+| CPU cores 0-3 / works | `cpus=4` |
+| CPU cores 4-7 (A720, X4) / does not work | do not come up after PSCI CPU_ON (see [STATUS.md](STATUS.md)) |
+
+Ported or built, not yet run on a Pixel 9a:
+
+| Component / state | Notes |
+|---|---|
+| Battery (MAX77779) / not yet run | ported from the Pixel 9 Pro (caiman); `fuelgauge=1` |
+| Touch power through ACPM / not yet run | the fallback to turn LDO4M and LDO25M on; U-Boot powers them for now |
+| Buttons / not yet run | built in (`CONFIG_HAKIOS_AKITA_KEYS`) |
+| GPU (Mali-G715) / not yet run | built; `mali=1` |
+| Wi-Fi (BCM4383) / not yet run | built; `pcie=5`, then `wifi=N` |
+| Bluetooth / not yet run | built; `bt=1` |
+| Thermal / not yet run | built; `thermal=1` |
+
+Not supported: sound (TAS2572), haptics, flashlight, cameras, GNSS, NFC, sensors, fingerprint, cellular, brightness and 60/120 Hz panel commands, USB Power Delivery. See [device.conf](device.conf).
+
 ## Pixel 9a vs Pixel 8: what was changed
 
 The SoC is a new generation (Tensor G4 against G3), but Google kept zuma's address map: the GIC (0x10400000 /

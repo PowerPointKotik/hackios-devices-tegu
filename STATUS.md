@@ -1,13 +1,42 @@
 # Pixel 9a (tegu): status
 
 HakiOS (the iOS 27.2 user space of the iPhone 11, 24B119, n104ap, arm64e, on XNU) on the Google Pixel 9a (Tensor G4
-"zumapro", Mali-G715). Last update: 2026-12-18.
+"zumapro", Mali-G715). Last update: 2026-12-19.
 
 **iOS 27.2 runs on the Pixel 9a from its own flash** (2026-12-15/16: xnu-12377, launchd, SpringBoard, USB through
 usbmux; the entries below). The first boot was XNU on one core from RAM, running `hello` as process 1 (2026-12-15:
 `fastboot boot` of `mk-first-boot.sh`'s image with `cpus=1`). This repository is the Pixel 8 port (which boots iOS from
 its own flash, with display, touch, GPU, sound, Wi-Fi, Bluetooth and USB working) moved to the Pixel 9a with every board
 fact read from a Pixel 9a's own Android.
+
+## Component status (2026-12-19)
+
+Checked on the Pixel 9a:
+
+| Component / state | Notes |
+|---|---|
+| Boot from the phone's flash / works | xnu-12377, launchd, SpringBoard (2026-12-15/16) |
+| iOS 27.2 user space / works | iPhone 11 (n104ap), 24B119 |
+| Storage (UFS) / works | U-Boot reads LUN 0 and its GPT; writes only inside `darwin` (2026-12-15) |
+| USB / works | `usbmux=1`: usbmux and the console on port 1; 300 s without a bus reset (2026-12-15) |
+| Display / works | U-Boot draws the splash; backboardd draws 1080 x 2340 surfaces (2026-12-15) |
+| Touch / works | `touchscreen=2`: taps and swipes read (2026-12-16) |
+| CPU cores 0-3 / works | `cpus=4` |
+| CPU cores 4-7 (A720, X4) / does not work | do not come up after PSCI CPU_ON |
+
+Ported or built, not yet run on a Pixel 9a:
+
+| Component / state | Notes |
+|---|---|
+| Battery (MAX77779) / not yet run | ported from the Pixel 9 Pro (caiman) on 2026-12-18; `fuelgauge=1` |
+| Touch power through ACPM / not yet run | the fallback to turn LDO4M and LDO25M on (2026-12-18); U-Boot powers them for now |
+| Buttons / not yet run | built in (`CONFIG_HAKIOS_AKITA_KEYS`, not `buttons=1`) |
+| GPU (Mali-G715) / not yet run | built; `mali=1` |
+| Wi-Fi (BCM4383) / not yet run | built; `pcie=5`, then `wifi=N` |
+| Bluetooth / not yet run | built; `bt=1` |
+| Thermal / not yet run | built; `thermal=1` |
+
+Not supported: sound (TAS2572), haptics, flashlight, cameras, GNSS, NFC, sensors, fingerprint, cellular, brightness and 60/120 Hz panel commands, USB Power Delivery (see "Not ported yet" below).
 
 ## First boot (2026-12-15)
 
